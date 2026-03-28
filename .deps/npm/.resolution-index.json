@@ -1,0 +1,13 @@
+{
+  "Rental_deposit.sol": {
+    "__sources__": {}
+  },
+  "Rental.sol": {
+    "__sources__": {
+      "Rental.sol": {
+        "content": "// SPDX-License-Identifier: MIT\npragma solidity ^0.8.0;\n\ncontract RentalEscrow {\n    address public tenant;\n    address public landlord;\n    address public inspector; // The \"Oracle\" address\n    uint256 public depositAmount;\n\n    enum State { AWAITING_DEPOSIT, LOCKED, RELEASED, DISPUTED }\n    State public currentState;\n\n    event DepositReceived(address indexed tenant, uint256 amount);\n    event InspectionCompleted(bool success);\n    event FundsReleased(address indexed to, uint256 amount);\n    event DisputeFlagged(uint256 amount);\n\n    modifier onlyInspector() {\n        require(msg.sender == inspector, \"Only the designated inspector can call this.\");\n        _;\n    }\n\n    modifier inState(State _state) {\n        require(currentState == _state, \"Invalid contract state for this action.\");\n        _;\n    }\n\n    constructor(address _landlord, address _inspector) {\n        landlord = _landlord;\n        inspector = _inspector;\n        currentState = State.AWAITING_DEPOSIT;\n    }\n\n    // Tenant deposits the funds to lock the contract\n    function deposit() external payable inState(State.AWAITING_DEPOSIT) {\n        require(msg.value > 0, \"Deposit must be greater than 0\");\n        tenant = msg.sender;\n        depositAmount = msg.value;\n        currentState = State.LOCKED;\n        emit DepositReceived(tenant, msg.value);\n    }\n\n    // The Oracle/Inspector calls this after the move-out inspection\n    function finalizeInspection(bool isSuccessful) external onlyInspector inState(State.LOCKED) {\n        emit InspectionCompleted(isSuccessful);\n\n        if (isSuccessful) {\n            // Path A: No damage - Auto-release to Landlord (per slide instructions)\n            currentState = State.RELEASED;\n            (bool sent, ) = landlord.call{value: address(this).balance}(\"\");\n            require(sent, \"Failed to send Ether\");\n            emit FundsReleased(landlord, depositAmount);\n        } else {\n            // Path B: Damage detected - Flag for Manual Review\n            currentState = State.DISPUTED;\n            emit DisputeFlagged(depositAmount);\n        }\n    }\n\n    // Manual resolution for disputed cases (could be expanded to a Multi-Sig)\n    function resolveDispute(address payable _payTo) external onlyInspector inState(State.DISPUTED) {\n        currentState = State.RELEASED;\n        (bool sent, ) = _payTo.call{value: address(this).balance}(\"\");\n        require(sent, \"Failed to resolve dispute\");\n        emit FundsReleased(_payTo, address(this).balance);\n    }\n}",
+        "file": "Rental.sol"
+      }
+    }
+  }
+}
